@@ -46,10 +46,6 @@ from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor
 from sklearn.tree import DecisionTreeRegressor
 from sklearn.metrics import mean_squared_error, mean_absolute_error, r2_score
 
-# Additional ML libraries
-# from lightgbm import LGBMRegressor
-# from catboost import CatBoostRegressor
-# from xgboost import XGBRegressor
 
 # Set random seeds for reproducibility
 np.random.seed(42)
@@ -123,8 +119,8 @@ class MLComparison:
             'K-Nearest Neighbors': KNeighborsRegressor(n_neighbors=5),
             'Multi-Layer Perceptron': MLPRegressor(hidden_layer_sizes=(100,), max_iter=1000, random_state=42),
             'Random Forest': RandomForestRegressor(n_estimators=100, random_state=42),
-            'Gradient Boosting': GradientBoostingRegressor(n_estimators=100, random_state=42),
             'Decision Tree': DecisionTreeRegressor(random_state=42),
+            'Support Vector Regression': SVR(kernel='rbf', C=1.0, gamma='scale'),
 
         }
 
@@ -187,8 +183,6 @@ class MLComparison:
             try:
                 # Some algorithms work better without scaling
                 if name in ['Linear Regression', 'K-Nearest Neighbors', 'Decision Tree']:
-                # if name in ['Linear Regression', 'K-Nearest Neighbors', 'Decision Tree', 'Random Forest', 'Gradient Boosting', 'LightGBM', 'CatBoost', 'XGBoost']:
-
                     algorithm.fit(self.X_train, self.y_train)
                     y_pred = algorithm.predict(self.X_test)
                     cv_scores = cross_val_score(algorithm, self.X_train, self.y_train, 
@@ -267,241 +261,75 @@ class MLComparison:
             print(f"   ⚠️  Traditional PSO performed better")
             
         return self.results_df
+ 
 
-# Plot Predicted Surface and Actual Data
 
 
-class HybridPSOML:
-    """
-    Hybrid PSO optimization using ML model as fitness function
-    
-    MAJOR INNOVATION:
-    - Replaces traditional func_dye.m fitness function with ML model
-    - Uses best ML algorithm (SVR) to predict ammonia emission
-    - Maintains original PSO structure from PSO_func.m
-    - Finds optimal operating conditions for minimum ammonia emission
-    """
-    
-    def __init__(self, ml_model, scaler, bounds_min=None, bounds_max=None,
-                 n_particles=30, max_iterations=100, w_max=0.9, w_min=0.4, c1=2.0, c2=2.0):
-        
-        self.ml_model = ml_model
-        self.scaler = scaler
-        self.n_particles = n_particles
-        self.max_iterations = max_iterations
-        self.w_max = w_max
-        self.w_min = w_min
-        self.c1 = c1  # Cognitive coefficient
-        self.c2 = c2  # Social coefficient
-        
-        # Problem bounds (Temperature, Feed_Rate, Pressure)
-        self.bounds_min = bounds_min if bounds_min is not None else np.array([40, 4, 200])
-        self.bounds_max = bounds_max if bounds_max is not None else np.array([95, 6, 600])
-        
-        # Initialize particle swarm
-        self._initialize_swarm()
-        
-        # Tracking
-        self.fitness_history = []
-        self.best_fitness_history = []
-        
-    def _initialize_swarm(self):
-        """Initialize particle positions and velocities"""
-
-        # Random initial positions within bounds
-        self.positions = np.random.uniform(
-            self.bounds_min, self.bounds_max, (self.n_particles, 3))
-        
-        # Random initial velocities
-        velocity_range = 0.1 * (self.bounds_max - self.bounds_min)
-        self.velocities = np.random.uniform(
-            -velocity_range, velocity_range, (self.n_particles, 3))
-        
-        # Personal and global best tracking
-        self.personal_best_positions = self.positions.copy()
-        self.personal_best_fitness = np.full(self.n_particles, float('inf'))
-        
-        self.global_best_position = None
-        self.global_best_fitness = float('inf')
-    
-    def fitness_function(self, position):
-        """
-        Fitness function using ML model for ammonia prediction
-        
-        INNOVATION EXPLANATION:
-        - Replaces traditional quadratic polynomial (func_dye.m)
-        - Uses trained ML model to predict ammonia emission
-        - Objective: Minimize ammonia emission (lower is better)
-        - Handles invalid positions gracefully
-        """
-        try:
-            # Ensure position is in correct format
-            position = np.array(position).reshape(1, -1)
-            
-            # Scale input features for ML model
-            position_scaled = self.scaler.transform(position)
-            
-            # Predict ammonia emission using best ML model
-            predicted_ammonia = self.ml_model.predict(position_scaled)[0]
-            
-            # For minimization: lower ammonia = better fitness
-            return predicted_ammonia
-            
-        except Exception as e:
-            # Return high fitness for invalid positions
-            return float('inf')
-    
-    def update_particles(self, iteration):
-        """
-        Update particle velocities and positions using PSO equations
-        
-        MAINTAINED FROM ORIGINAL:
-        - Same PSO velocity/position update equations as PSO_func.m
-        - Linearly decreasing inertia weight (0.9 → 0.4)
-        - Cognitive and social coefficients (c1=2, c2=2)
-        - Boundary constraint handling
-        """
-        
-        # Linearly decreasing inertia weight (same as original PSO_func.m)
-        w = self.w_max - (self.w_max - self.w_min) * iteration / self.max_iterations
-        
-        for i in range(self.n_particles):
-            # Random coefficients for stochastic behavior
-            r1 = np.random.random(3)
-            r2 = np.random.random(3)
-            
-            # PSO velocity update equation
-            cognitive_component = self.c1 * r1 * (self.personal_best_positions[i] - self.positions[i])
-            social_component = self.c2 * r2 * (self.global_best_position - self.positions[i])
-            
-            self.velocities[i] = (w * self.velocities[i] + 
-                                cognitive_component + social_component)
-            
-            # Update position
-            self.positions[i] += self.velocities[i]
-            
-            # Apply boundary constraints
-            self.positions[i] = np.clip(self.positions[i], self.bounds_min, self.bounds_max)
-    
-    def optimize(self, verbose=True):
-        """
-        Run hybrid PSO-ML optimization
-        
-        PROCESS:
-        1. Initialize particle swarm
-        2. Evaluate fitness using ML model
-        3. Update personal and global bests
-        4. Update particle velocities and positions
-        5. Repeat until convergence or max iterations
-        """
-        
-        if verbose:
-            print("\n🚀 STARTING HYBRID PSO-ML OPTIMIZATION")
-            print("="*50)
-            print(f"   • Objective: Minimize ammonia emission")
-            print(f"   • ML Model: {type(self.ml_model).__name__}")
-            print(f"   • Particles: {self.n_particles}")
-            print(f"   • Max Iterations: {self.max_iterations}")
-            print(f"   • Bounds: T[{self.bounds_min[0]}-{self.bounds_max[0]}°C], "
-                  f"F[{self.bounds_min[1]}-{self.bounds_max[1]}rpm], "
-                  f"P[{self.bounds_min[2]}-{self.bounds_max[2]}kPa]")
-        
-        # Initialize fitness evaluation
-        for i in range(self.n_particles):
-            fitness = self.fitness_function(self.positions[i])
-            
-            # Update personal best
-            if fitness < self.personal_best_fitness[i]:
-                self.personal_best_fitness[i] = fitness
-                self.personal_best_positions[i] = self.positions[i].copy()
-            
-            # Update global best
-            if fitness < self.global_best_fitness:
-                self.global_best_fitness = fitness
-                self.global_best_position = self.positions[i].copy()
-        
-        if verbose:
-            print(f"\n   Initial best fitness: {self.global_best_fitness:.6f} ppm")
-            print("\n   Optimization progress:")
-            print("   " + "-"*40)
-        
-        # Main optimization loop
-        for iteration in range(self.max_iterations):
-            # Update particle positions and velocities
-            self.update_particles(iteration)
-            
-            # Evaluate new positions
-            for i in range(self.n_particles):
-                fitness = self.fitness_function(self.positions[i])
-                
-                # Update personal best
-                if fitness < self.personal_best_fitness[i]:
-                    self.personal_best_fitness[i] = fitness
-                    self.personal_best_positions[i] = self.positions[i].copy()
-                
-                # Update global best
-                if fitness < self.global_best_fitness:
-                    self.global_best_fitness = fitness
-                    self.global_best_position = self.positions[i].copy()
-            
-            # Track progress
-            self.fitness_history.append(self.global_best_fitness)
-            
-            # Print progress
-            if verbose and (iteration + 1) % 20 == 0:
-                print(f"   Iteration {iteration+1:3d}: Best = {self.global_best_fitness:.6f} ppm")
-        
-        # Final results
-        optimal_temp = self.global_best_position[0]
-        optimal_feed = self.global_best_position[1] 
-        optimal_pressure = self.global_best_position[2]
-        optimal_ammonia = abs(self.global_best_fitness)
-        
-        if verbose:
-            print(f"\n✅ OPTIMIZATION COMPLETED!")
-            print("="*50)
-            print(f"   🎯 OPTIMAL CONDITIONS FOUND:")
-            print(f"      • Temperature:  {optimal_temp:.2f}°C")
-            print(f"      • Feed Rate:    {optimal_feed:.2f} rpm") 
-            print(f"      • Pressure:     {optimal_pressure:.2f} kPa")
-            print(f"      • Min Ammonia:  {optimal_ammonia:.6f} ppm")
-        
-        return {
-            'optimal_position': self.global_best_position,
-            'optimal_fitness': self.global_best_fitness,
-            'optimal_temperature': optimal_temp,
-            'optimal_feed_rate': optimal_feed,
-            'optimal_pressure': optimal_pressure,
-            'optimal_ammonia': optimal_ammonia,
-            'fitness_history': self.fitness_history,
-            'convergence_iterations': len(self.fitness_history)
-        }
-
+# Save results function
 
 def save_results(results_dict, output_dir='results'):
-    """Save all results to files"""
-    
+    """Save all results to CSV files and generate a table image only for ML comparison."""
+    import matplotlib.pyplot as plt
+    import numpy as np
+
     # Create output directory
     os.makedirs(output_dir, exist_ok=True)
-    
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    
+
     files_created = []
-    
+
     for key, data in results_dict.items():
         filename = f"{output_dir}/{key}_{timestamp}.csv"
-        
+
+        # Convert and save to CSV
         if isinstance(data, pd.DataFrame):
             data.to_csv(filename, index=False)
         elif isinstance(data, dict):
             pd.DataFrame([data]).to_csv(filename, index=False)
         elif isinstance(data, list):
             pd.DataFrame(data).to_csv(filename, index=False)
-            
+
         files_created.append(filename)
-    
+
+        # === Generate image only for ML comparison results ===
+        if "ml_comparison" in key.lower():  # Only for ML comparison data
+            try:
+                df = pd.read_csv(filename)
+
+                # Round numeric values to 5 decimal places
+                df = df.applymap(lambda x: round(x, 5) if isinstance(x, (int, float, np.number)) else x)
+
+                # Create the matplotlib table
+                fig, ax = plt.subplots(figsize=(10, 2 + len(df) * 0.5))
+                ax.axis('off')
+
+                table = ax.table(
+                    cellText=df.values,
+                    colLabels=df.columns,
+                    cellLoc='center',
+                    loc='center'
+                )
+
+                # Style table
+                table.auto_set_font_size(False)
+                table.set_fontsize(9)
+                table.scale(1.2, 1.2)
+
+                # Save image (same name but with .png)
+                image_filename = filename.replace('.csv', '_table.png')
+                plt.savefig(image_filename, bbox_inches='tight', dpi=300)
+                plt.close()
+
+                print(f"✅ Table image saved for ML comparison: {image_filename}")
+
+            except Exception as e:
+                print(f"⚠️ Failed to generate ML comparison table image: {e}")
+
     return files_created
 
+
+
+# Visualization function
 
 def create_visualizations(ml_results, pso_results, output_dir='results'):
     """Create performance visualization charts"""
@@ -567,245 +395,151 @@ def create_visualizations(ml_results, pso_results, output_dir='results'):
     return viz_filename
 
 
-# Main execution function
+
+
+
+
+
+# Main execution function (Updated version – ML only, including SVR)
 
 def main():
     """
     Main execution function
-    
+
     COMPLETE WORKFLOW:
     1. Generate fertilizer dataset (based on original data.xls)
-    2. Train and compare ML algorithms 
+    2. Train and compare ML algorithms (including SVR)
     3. Select best ML model
-    4. Run hybrid PSO-ML optimization
-    5. Save results and create visualizations
+    4. Visualize results and save outputs
     """
-    
+
     print("="*80)
-    print("🧪 HYBRID PSO-ML FRAMEWORK FOR FERTILIZER OPTIMIZATION")
+    print("🧪 MACHINE LEARNING FRAMEWORK FOR AMMONIA EMISSION PREDICTION")
     print("="*80)
     print("📄 Based on: Mohamad et al. (2024) - Improving Ammonia Emission Model...")
-    print("🚀 Enhancement: Machine Learning + Particle Swarm Optimization")
+    print("🚀 Enhancement: Comparative ML Study (with SVR)")
     print("="*80)
-    
+
     try:
         # Phase 1: Data Generation
         print("\n🔄 PHASE 1: DATA PREPARATION")
         data_generator = DataGenerator()
         df_fertilizer = data_generator.generate_fertilizer_data()
-        
 
-        
-        # Phase 2: ML Training and Comparison  
-        print("\n🔄 PHASE 2: MACHINE LEARNING COMPARISON")
-        ml_comparison = MLComparison()
+
+        # Phase 2: ML Training and Comparison
+        print("\n🔄 PHASE 2: MACHINE LEARNING COMPARISON (INCLUDING SVR)")
+        ml_comparison = MLComparison()   # ✅ ensure your class supports SVR
         ml_comparison.prepare_data(df_fertilizer)
         ml_comparison.train_and_evaluate()
         ml_results = ml_comparison.print_comparison()
-        
 
-
-        # Get best model for PSO
+        # Get best model
         best_model, best_name = ml_comparison.get_best_model()
 
 
-
-        # # ✅ Plot Predicted Surface vs Actual Data
-        # print("\nVisualizing Predicted Surface vs Actual Ammonia Data...")
-
-        # # Create grid for Temperature and Pressure
-        # T_range = np.linspace(df_fertilizer['Temperature_C'].min(), df_fertilizer['Temperature_C'].max(), 30)
-        # P_range = np.linspace(df_fertilizer['Pressure_kPa'].min(), df_fertilizer['Pressure_kPa'].max(), 30)
-        # T_grid, P_grid = np.meshgrid(T_range, P_range)
-
-        # # Fix Feed Rate at its mean (for 3D surface visualization)
-        # feed_rate_mean = df_fertilizer['Feed_Rate_rpm'].mean()
-
-        # # Prepare grid data for prediction
-        # X_grid = np.column_stack([
-        #     T_grid.ravel(),
-        #     np.full_like(T_grid.ravel(), feed_rate_mean),
-        #     P_grid.ravel()
-        # ])
-
-        # # Scale features before prediction
-        # X_grid_scaled = ml_comparison.scaler.transform(X_grid)
-
-        # # Predict ammonia concentration on the grid
-        # y_pred_surface = best_model.predict(X_grid_scaled)
-        # Y_pred_surface = y_pred_surface.reshape(T_grid.shape)
-
-        # # Debug check: show prediction range
-        # print(f"Predicted Ammonia Range: {Y_pred_surface.min():.3f} to {Y_pred_surface.max():.3f}")
-
-        # # 🎨 Plot Predicted Surface + Actual Data Points
-        # fig = plt.figure(figsize=(10, 7))
-        # ax = fig.add_subplot(111, projection='3d')
-
-        # # Predicted surface (smooth viridis color map)
-        # surf = ax.plot_surface(
-        #     T_grid, P_grid, Y_pred_surface,
-        #     cmap='viridis', edgecolor='none', alpha=0.8
-        # )
-
-        # # Actual data points (red scatter)
-        # ax.scatter(
-        #     df_fertilizer['Temperature_C'],
-        #     df_fertilizer['Pressure_kPa'],
-        #     df_fertilizer['Ammonia_ppm'],
-        #     color='red', s=25, label='Actual Data'
-        # )
-
-        # # Axis labels & title
-        # ax.set_xlabel('Temperature (°C)', labelpad=10)
-        # ax.set_ylabel('Pressure (kPa)', labelpad=10)
-        # ax.set_zlabel('Ammonia (ppm)', labelpad=10)
-        # ax.set_title(f'Predicted Surface vs Actual Data ({best_name})', pad=15)
-
-        # # Add colorbar for better interpretation
-        # cbar = fig.colorbar(surf, ax=ax, shrink=0.5, aspect=10)
-        # cbar.set_label('Predicted Ammonia (ppm)', rotation=270, labelpad=15)
-
-        # # Add legend
-        # ax.legend()
-
-        # plt.tight_layout()
-
-        # # ✅ Save surface plot to results folder
-        # os.makedirs("results", exist_ok=True)
-        # surface_plot_path = os.path.join("results", f"surface_plot_{best_name}.png")
-        # plt.savefig(surface_plot_path, dpi=300)
-        # print(f"📸 Surface plot saved to: {surface_plot_path}")
-
-        # plt.show()
-
-
-
-
-
-        # ✅  Plot Predicted Surface vs Actual Data
-        print("\n Visualizing Predicted Surface vs Actual Ammonia Data...")
+        # Phase 3: Visualization of Predicted Surface (for all ML algorithms)
+        print("\n📊 PHASE 3: VISUALIZATION OF PREDICTED SURFACES FOR ALL MODELS")
 
         # Create grid for Temperature and Pressure
-        T_range = np.linspace(df_fertilizer['Temperature_C'].min(), df_fertilizer['Temperature_C'].max(), 30)
-        P_range = np.linspace(df_fertilizer['Pressure_kPa'].min(), df_fertilizer['Pressure_kPa'].max(), 30)
+        T_range = np.linspace(df_fertilizer['Temperature_C'].min(),
+                            df_fertilizer['Temperature_C'].max(), 30)
+        P_range = np.linspace(df_fertilizer['Pressure_kPa'].min(),
+                            df_fertilizer['Pressure_kPa'].max(), 30)
         T_grid, P_grid = np.meshgrid(T_range, P_range)
 
-        # Fix Feed Rate at its mean (for 3D surface visualization)
+        # Fix Feed Rate at mean
         feed_rate_mean = df_fertilizer['Feed_Rate_rpm'].mean()
-        X_grid = np.column_stack([T_grid.ravel(), np.full_like(T_grid.ravel(), feed_rate_mean), P_grid.ravel()])
+        X_grid = np.column_stack([
+            T_grid.ravel(),
+            np.full_like(T_grid.ravel(), feed_rate_mean),
+            P_grid.ravel()
+        ])
 
-        # Scale features
-        X_grid_scaled = ml_comparison.scaler.transform(X_grid)
-        y_pred_surface = best_model.predict(X_grid_scaled)
-        Y_pred_surface = y_pred_surface.reshape(T_grid.shape)
+        # Loop through all models
+        for model_name, model in ml_comparison.trained_models.items():
+            print(f"🧩 Generating surface plot for {model_name}...")
 
-        # Plot surface + actual data
-        fig = plt.figure(figsize=(10, 7))
-        ax = fig.add_subplot(111, projection='3d')
+            # Choose scaled or unscaled features based on model type
+            if model_name in ['Linear Regression', 'K-Nearest Neighbors', 'Decision Tree']:
+                X_grid_used = X_grid
+            else:
+                X_grid_used = ml_comparison.scaler.transform(X_grid)
 
-        ax.plot_surface(T_grid, P_grid, Y_pred_surface, cmap='viridis', alpha=0.8)
-        ax.scatter(df_fertilizer['Temperature_C'], df_fertilizer['Pressure_kPa'],
-                df_fertilizer['Ammonia_ppm'], color='r', label='Actual Data')
+            try:
+                # Predict ammonia values
+                y_pred_surface = model.predict(X_grid_used)
+                Y_pred_surface = y_pred_surface.reshape(T_grid.shape)
 
-        ax.set_xlabel('Temperature (°C)')
-        ax.set_ylabel('Pressure (kPa)')
-        ax.set_zlabel('Ammonia (ppm)')
-        ax.set_title(f'Predicted Surface vs Actual Data ({best_name})')
-        ax.legend()
-        plt.tight_layout()
+                # Create 3D surface plot
+                fig = plt.figure(figsize=(10, 7))
+                ax = fig.add_subplot(111, projection='3d')
+                ax.plot_surface(T_grid, P_grid, Y_pred_surface, cmap='plasma', alpha=0.8)
+                ax.scatter(df_fertilizer['Temperature_C'], df_fertilizer['Pressure_kPa'],
+                        df_fertilizer['Ammonia_ppm'], color='r', label='Actual Data')
 
-        # ✅ Save surface plot to results folder
-        import os
-        os.makedirs("results", exist_ok=True)
-        surface_plot_path = os.path.join("results", f"surface_plot_{best_name}.png")
-        plt.savefig(surface_plot_path, dpi=300)
-        print(f"📸 Surface plot saved to: {surface_plot_path}")
-        plt.show()
+                ax.set_xlabel('Temperature (°C)')
+                ax.set_ylabel('Pressure (kPa)')
+                ax.set_zlabel('Ammonia (ppm)')
+                ax.set_title(f'Predicted Surface vs Actual Data ({model_name})')
+                ax.legend()
+
+                plt.tight_layout()
+
+                # Save surface plot for this model
+                os.makedirs("results", exist_ok=True)
+                surface_plot_path = os.path.join("results", f"surface_plot_{model_name}.png")
+                plt.savefig(surface_plot_path, dpi=300)
+                print(f"   ✅ Saved: {surface_plot_path}")
+                # plt.close(fig)
+                plt.show()
 
 
+            except Exception as e:
+                print(f"   ❌ Error generating plot for {model_name}: {e}")
 
-        # Phase 3: Hybrid PSO-ML Optimization
-        print(f"\n🔄 PHASE 3: HYBRID PSO-ML OPTIMIZATION")
-        print(f"   Using {best_name} as fitness function...")
-        
-        pso_optimizer = HybridPSOML(
-            ml_model=best_model,
-            scaler=ml_comparison.scaler,
-            n_particles=30,      # Same as original PSO_func.m
-            max_iterations=100,  # Reduced for faster execution
-            w_max=0.9,          # Same inertia range as original
-            w_min=0.4,
-            c1=2.0,             # Same coefficients as original  
-            c2=2.0
-        )
-        
-        pso_results = pso_optimizer.optimize()
-        
-        # Phase 4: Results Analysis and Saving
-        print(f"\n🔄 PHASE 4: RESULTS ANALYSIS")
-        
-        # Prepare results for saving
+
+        # Phase 4: Results Summary
+        print("\n🔄 PHASE 4: RESULTS SUMMARY")
+
         results_to_save = {
             'ml_comparison': ml_results,
-            'fertilizer_data': df_fertilizer,
-            'optimization_results': pso_results
+            'fertilizer_data': df_fertilizer
         }
-        
-        # Save results
+
         saved_files = save_results(results_to_save)
-        print(f"\n💾 Results saved to:")
+        print("\n💾 Results saved to:")
         for file in saved_files:
             print(f"   • {file}")
-        
-        # Create visualizations
-        viz_file = create_visualizations(ml_results, pso_results)
-        print(f"\n📊 Visualization saved: {viz_file}")
-        
+
         # Final Summary
-        print(f"\n" + "="*80)
+        print("\n" + "="*80)
         print("🎯 FINAL SUMMARY")
         print("="*80)
-        
-        # Performance comparison
         matlab_mse = 0.09727
         best_ml_mse = ml_results.iloc[0]['MSE']
         improvement = ((matlab_mse - best_ml_mse) / matlab_mse * 100)
-        
+
         print(f"\n📈 PERFORMANCE ACHIEVEMENTS:")
         print(f"   • Original MATLAB PSO MSE:    {matlab_mse:.6f}")
         print(f"   • Best ML Algorithm ({best_name}): {best_ml_mse:.6f}")
         print(f"   • Performance Improvement:    {improvement:+.2f}%")
-        
-        print(f"\n🎯 OPTIMAL OPERATING CONDITIONS:")
-        print(f"   • Temperature:  {pso_results['optimal_temperature']:.2f}°C")
-        print(f"   • Feed Rate:    {pso_results['optimal_feed_rate']:.2f} rpm")
-        print(f"   • Pressure:     {pso_results['optimal_pressure']:.2f} kPa")
-        print(f"   • Min Ammonia:  {pso_results['optimal_ammonia']:.6f} ppm")
-        
-        print(f"\n🏆 RESEARCH CONTRIBUTIONS:")
-        print(f"   ✅ Novel hybrid PSO-ML framework developed")
-        print(f"   ✅ {improvement:.1f}% improvement over traditional methods")
-        print(f"   ✅ Optimal conditions identified for sustainable manufacturing")
-        print(f"   ✅ Reproducible Python implementation provided")
-        
-        print(f"\n✅ IMPLEMENTATION COMPLETED SUCCESSFULLY!")
-        print(f"   Ready for research paper development and industrial application")
-        
+
+        print("\n✅ IMPLEMENTATION COMPLETED SUCCESSFULLY!")
+        print("   Ready for report writing and further evaluation.")
+
     except Exception as e:
         print(f"\n❌ ERROR: {str(e)}")
         print("Please check your Python environment and dependencies")
         return False
-    
+
     return True
 
 
 if __name__ == "__main__":
-    # Run the complete implementation
     success = main()
-    
     if success:
-        print(f"\n🎉 All phases completed successfully!")
-        print(f"📚 Check the 'results' folder for detailed outputs")
+        print("\n🎉 All phases completed successfully!")
+        print("📚 Check the 'results' folder for detailed outputs")
     else:
-        print(f"\n💥 Implementation failed - check error messages above")
+        print("\n💥 Implementation failed - check error messages above")
