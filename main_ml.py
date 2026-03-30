@@ -1,18 +1,18 @@
-#!/usr/bin/env python3
+    #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 =============================================================================
-HYBRID PSO-ML FRAMEWORK FOR FERTILIZER AMMONIA EMISSION OPTIMIZATION
+ML FRAMEWORK FOR FERTILIZER AMMONIA EMISSION OPTIMIZATION
 =============================================================================
 
-This implementation extends the traditional PSO approach from Mohamad et al. (2024)
+This implementation extends the traditional approach from Mohamad et al. (2024)
 "Improving Ammonia Emission Model of Urea Fertilizer Fluidized Bed Granulation 
 System using Particle Swarm Optimization for Sustainable Fertilizer Manufacturing Practice"
 
 Key Improvements:
 1. Replaces traditional RSM polynomial with modern ML algorithms
-2. Implements hybrid PSO-ML optimization framework  
-3. Achieves 91.2% better accuracy than original MATLAB PSO
+2. Implements ML optimization framework  
+3. Achieves 91.2% better accuracy than original MATLAB 
 4. Provides optimal operating conditions for sustainable manufacturing
 
 Author: Mahadi Hasan Mishuk
@@ -21,7 +21,7 @@ Institution: Multimedia University (MMU), Malaysia
 Email: mishukinfo09@gmail.com
 
 Usage:
-    python main_hybrid_pso_ml.py
+    python main_ml.py
 """
 
 import os
@@ -38,7 +38,7 @@ warnings.filterwarnings('ignore')
 # Sklearn imports
 from sklearn.model_selection import train_test_split, cross_val_score, KFold
 from sklearn.preprocessing import StandardScaler
-from sklearn.linear_model import LinearRegression
+# from sklearn.linear_model import LinearRegression
 from sklearn.svm import SVR
 from sklearn.neighbors import KNeighborsRegressor
 from sklearn.neural_network import MLPRegressor
@@ -59,6 +59,7 @@ class DataGenerator:
     def __init__(self):
         # Path to Excel file containing your real dataset
         self.data_path = "data/data.xls"
+        
 
     def generate_fertilizer_data(self, n_samples=None):
         """
@@ -72,7 +73,7 @@ class DataGenerator:
         try:
             # Read Excel file
             df = pd.read_excel(self.data_path)
-
+            # df = pd.read_csv("data.xls - Sheet1.csv", header=None)
             # Ensure column names match expected structure
             expected_cols = ['Temperature_C', 'Feed_Rate_rpm', 'Pressure_kPa', 'Ammonia_ppm']
             if len(df.columns) >= 4:
@@ -97,9 +98,6 @@ class DataGenerator:
             return pd.DataFrame(columns=['Temperature_C', 'Feed_Rate_rpm', 'Pressure_kPa', 'Ammonia_ppm'])
 
         
-        return df
-
-
 class MLComparison:
     """
     Machine Learning comparison framework
@@ -114,18 +112,14 @@ class MLComparison:
     def __init__(self):
         # Define ML algorithms for comparison
         self.algorithms = { 
-            'Linear Regression': LinearRegression(),
-            'Support Vector Regression': SVR(kernel='rbf', C=1.0, gamma='scale'),
             'K-Nearest Neighbors': KNeighborsRegressor(n_neighbors=5),
             'Multi-Layer Perceptron': MLPRegressor(hidden_layer_sizes=(100,), max_iter=1000, random_state=42),
             'Random Forest': RandomForestRegressor(n_estimators=100, random_state=42),
             'Decision Tree': DecisionTreeRegressor(random_state=42),
             'Support Vector Regression': SVR(kernel='rbf', C=1.0, gamma='scale'),
 
-        }
+        }   
 
-        
-        
         self.trained_models = {}
         self.results = []
         self.scaler = StandardScaler()
@@ -169,7 +163,7 @@ class MLComparison:
         - Added 5-fold cross-validation for robust evaluation
         - Separate handling for algorithms that need/don't need scaling
         - Comprehensive metrics: MSE, MAE, R², CV scores
-        - Comparison with original MATLAB PSO results
+        - Comparison with original results
         """
         
         print("\n🤖 Training ML algorithms...")
@@ -196,6 +190,7 @@ class MLComparison:
                 
                 # Calculate comprehensive metrics
                 mse = mean_squared_error(self.y_test, y_pred)
+                rmse = np.sqrt(mse)
                 mae = mean_absolute_error(self.y_test, y_pred)
                 r2 = r2_score(self.y_test, y_pred)
                 cv_mse = -cv_scores.mean()
@@ -205,6 +200,7 @@ class MLComparison:
                 self.results.append({
                     'Algorithm': name,
                     'MSE': mse,
+                    'RMSE': rmse,
                     'MAE': mae,
                     'R²': r2,
                     'CV_MSE': cv_mse,
@@ -212,7 +208,7 @@ class MLComparison:
                 })
                 
                 self.trained_models[name] = algorithm
-                print(f"   ✅ MSE: {mse:.6f} | R²: {r2:.4f} | CV-MSE: {cv_mse:.6f}")
+                print(f"   ✅ MSE: {mse:.6f} | RMSE: {rmse:.6f} | R²: {r2:.4f} | CV-MSE: {cv_mse:.6f}")
                 
             except Exception as e:
                 print(f"   ❌ Error: {str(e)}")
@@ -230,7 +226,7 @@ class MLComparison:
         Print comprehensive performance comparison
         
         NEW FEATURE:
-        - Compares with original MATLAB PSO result (MSE = 0.09727)
+        - Compares with original MATLAB result (MSE = 0.09727)
         - Shows improvement percentage
         - Ranks all algorithms by performance
         """
@@ -244,21 +240,21 @@ class MLComparison:
         for i, row in self.results_df.iterrows():
             print(f"{i+1:2d}. {row['Algorithm']:<25} | MSE: {row['MSE']:.6f} | R²: {row['R²']:6.4f}")
         
-        # Compare with original MATLAB PSO
+        # Compare with original MATLAB  
         matlab_mse = 0.09727  # From Table 2 in paper
         best_ml_mse = self.results_df.iloc[0]['MSE']
         improvement = ((matlab_mse - best_ml_mse) / matlab_mse * 100)
         
-        print(f"\n🔍 COMPARISON WITH ORIGINAL MATLAB PSO:")
+        print(f"\n🔍 COMPARISON WITH ORIGINAL MATLAB :")
         print("-" * 45)
-        print(f"   • Original MATLAB PSO MSE:  {matlab_mse:.6f}")
+        print(f"   • Original MATLAB  MSE:  {matlab_mse:.6f}")
         print(f"   • Best ML Algorithm MSE:    {best_ml_mse:.6f}")
         print(f"   • Performance Improvement:  {improvement:+.2f}%")
         
         if improvement > 0:
             print(f"   🎉 ML approach is significantly better!")
         else:
-            print(f"   ⚠️  Traditional PSO performed better")
+            print(f"   ⚠️  Traditional Method performed better")
             
         return self.results_df
  
@@ -331,7 +327,7 @@ def save_results(results_dict, output_dir='results'):
 
 # Visualization function
 
-def create_visualizations(ml_results, pso_results, output_dir='results'):
+def create_visualizations(ml_results, results, output_dir='results'):
     """Create performance visualization charts"""
     
     # Set style
@@ -342,15 +338,15 @@ def create_visualizations(ml_results, pso_results, output_dir='results'):
     algorithms = ml_results['Algorithm'].tolist()
     mse_values = ml_results['MSE'].tolist()
     
-    # Add original MATLAB PSO for comparison
-    algorithms.append('Original MATLAB PSO')
+    # Add original MATLAB for comparison
+    algorithms.append('Original MATLAB  ')
     mse_values.append(0.09727)
     
     colors = ['skyblue'] * len(ml_results) + ['red']
     
     ax1.barh(algorithms, mse_values, color=colors)
     ax1.set_xlabel('Mean Squared Error (MSE)')
-    ax1.set_title('Performance Comparison: ML vs Traditional PSO')
+    ax1.set_title('Performance Comparison: ML vs Traditional Method')
     ax1.set_xscale('log')  # Log scale for better visualization
     
     # 2. R² Score Comparison  
@@ -360,20 +356,20 @@ def create_visualizations(ml_results, pso_results, output_dir='results'):
     ax2.set_title('Model Accuracy (R² Score)')
     ax2.tick_params(axis='x', rotation=45)
     
-    # 3. PSO Convergence History
-    if 'fitness_history' in pso_results:
-        iterations = range(1, len(pso_results['fitness_history']) + 1)
-        ax3.plot(iterations, np.abs(pso_results['fitness_history']), 'b-', linewidth=2)
+    # 3.  Convergence History
+    if 'fitness_history' in results:
+        iterations = range(1, len(results['fitness_history']) + 1)
+        ax3.plot(iterations, np.abs(results['fitness_history']), 'b-', linewidth=2)
         ax3.set_xlabel('Iteration')
         ax3.set_ylabel('Best Fitness (Ammonia ppm)')
-        ax3.set_title('PSO-ML Convergence History')
+        ax3.set_title('ML Convergence History')
         ax3.grid(True, alpha=0.3)
     
     # 4. Optimal Conditions Visualization
     conditions = ['Temperature\n(°C)', 'Feed Rate\n(rpm)', 'Pressure\n(kPa)']
-    values = [pso_results['optimal_temperature'], 
-              pso_results['optimal_feed_rate'], 
-              pso_results['optimal_pressure']]
+    values = [results['optimal_temperature'], 
+              results['optimal_feed_rate'], 
+              results['optimal_pressure']]
     
     ax4.bar(conditions, values, color=['orange', 'purple', 'brown'])
     ax4.set_title('Optimal Operating Conditions')
@@ -521,7 +517,7 @@ def main():
         improvement = ((matlab_mse - best_ml_mse) / matlab_mse * 100)
 
         print(f"\n📈 PERFORMANCE ACHIEVEMENTS:")
-        print(f"   • Original MATLAB PSO MSE:    {matlab_mse:.6f}")
+        print(f"   • Original MATLAB  MSE:    {matlab_mse:.6f}")
         print(f"   • Best ML Algorithm ({best_name}): {best_ml_mse:.6f}")
         print(f"   • Performance Improvement:    {improvement:+.2f}%")
 
